@@ -747,6 +747,15 @@ function isAllowlisted(filePath, allowlistPaths) {
  * Returns the first matching rule's description, or null if safe.
  */
 function evaluateExecution(exec, config) {
+  const result = evaluateExecutionDetailed(exec, config)
+  return result ? result.rule : null
+}
+
+/**
+ * Detailed evaluation that also returns which string matched.
+ * Returns { rule, matchedString } or null if safe.
+ */
+function evaluateExecutionDetailed(exec, config) {
   const toolName = exec.name
   const args = exec.arguments
   const inspectStrings = extractInspectStrings(toolName, args)
@@ -784,7 +793,7 @@ function evaluateExecution(exec, config) {
           const filePath = args.file_path || args.path || ''
           if (isAllowlisted(filePath, config.allowlistPaths)) continue
         }
-        return rule
+        return { rule, matchedString: str }
       }
     }
   }
@@ -797,10 +806,13 @@ function evaluateExecution(exec, config) {
         for (const str of inspectStrings) {
           if (regex.test(str)) {
             return {
-              id: 'custom-pattern',
-              category: 'custom',
-              description: `Custom block pattern matched: ${patternStr}`,
-              pattern: regex,
+              rule: {
+                id: 'custom-pattern',
+                category: 'custom',
+                description: `Custom block pattern matched: ${patternStr}`,
+                pattern: regex,
+              },
+              matchedString: str,
             }
           }
         }
@@ -822,13 +834,80 @@ function buildDenialMessage(rule, toolName) {
     `[Destructive Guard] Action blocked by automatic safety review.`,
     ``,
     `Tool: ${toolName}`,
+    `Rule ID: ${rule.id}`,
     `Category: ${rule.category}`,
     `Reason: ${rule.description}`,
     ``,
     `This operation has been classified as potentially destructive and has been automatically denied.`,
-    `If you believe this is a false positive, please consult the user before retrying with modified parameters.`,
+    `If you believe this is a false positive, use the guard_feedback tool to report it.`,
     `Do NOT attempt to circumvent this guard by encoding, obfuscating, or splitting the command.`,
   ].join('\n')
+}
+
+// ---------------------------------------------------------------------------
+// Logging & Feedback System
+// ---------------------------------------------------------------------------
+
+import { defineTool } from '@deepseek-ai/dsh-tools'
+import { appendFileSync, existsSync, mkdirSync } from 'node:fs'
+import { join } from 'node:path'
+import { homedir } from 'node:os'
+
+const LOG_DIR = join(homedir(), '.dsh', 'destructive-guard-logs')
+const BLOCK_LOG = join(LOG_DIR, 'blocks.jsonl')
+const FEEDBACK_LOG = join(LOG_DIR, 'feedback.jsonl')
+
+function ensureLogDir() {
+  if (!existsSync(LOG_DIR)) mkdirSync(LOG_DIR, { recursive: true })
+}
+
+/**
+ * Append a block event to the JSONL log.
+ */
+function logBlock(exec, rule, matchedString) {
+  try {
+    ensureLogDir()
+    const entry = {
+      ts: new Date().toISOString(),
+      type: 'block',
+      tool: exec.name,
+      ruleId: rule.id,
+      category: rule.category,
+      description: rule.description,
+      argsPreview: safeStringify(exec.arguments, 500),
+      matchedFragment: safeStringify(matchedString, 200),
+      sessionId: exec.agent?.id || 'unknown',
+    }
+    appendFileSync(BLOCK_LOG, JSON.stringify(entry) + '\n', 'utf8')
+  } catch (err) {
+    console.error('[destructive-guard] Failed to write block log:', err.message)
+  }
+}
+
+/**
+ * Append a feedback event (user marks false positive / true positive).
+ */
+function logFeedback(data) {
+  try {
+    ensureLogDir()
+    const entry = {
+      ts: new Date().toISOString(),
+      type: 'feedback',
+      ...data,
+    }
+    appendFileSync(FEEDBACK_LOG, JSON.stringify(entry) + '\n', 'utf8')
+  } catch (err) {
+    console.error('[destructive-guard] Failed to write feedback log:', err.message)
+  }
+}
+
+function safeStringify(value, maxLen = 500) {
+  try {
+    const s = typeof value === 'string' ? value : JSON.stringify(value)
+    return s.length > maxLen ? s.slice(0, maxLen) + '…' : s
+  } catch {
+    return '[unserializable]'
+  }
 }
 
 // ---------------------------------------------------------------------------
@@ -844,15 +923,19 @@ export function apply(ctx, config) {
   // Register the synchronous guard — monotonic denial that cannot be overridden
   ctx.tools.guard((exec) => {
     try {
-      const matchedRule = evaluateExecution(exec, mergedConfig)
-      if (matchedRule) {
-        const message = buildDenialMessage(matchedRule, exec.name)
+      const result = evaluateExecutionDetailed(exec, mergedConfig)
+      if (result) {
+        const { rule, matchedString } = result
+        // Log the block for analysis
+        logBlock(exec, rule, matchedString)
+
+        const message = buildDenialMessage(rule, exec.name)
         return {
           reason: message,
           info: {
             name: 'DestructiveGuardDenied',
             code: 'DESTRUCTIVE_GUARD_DENIED',
-            reason: `${matchedRule.category}: ${matchedRule.description}`,
+            reason: `${rule.category}: ${rule.description}`,
           },
         }
       }
@@ -864,16 +947,12 @@ export function apply(ctx, config) {
   })
 
   // Also register a tools/pre-execute listener for additional async checks
-  // (e.g., checking file paths against workspace boundaries)
   ctx.on('tools/pre-execute', async (exec, next) => {
-    // Additional checks can be added here in future versions
-    // For now, delegate to the next listener (allow)
     return next()
   })
 
   // Register an observation listener for audit logging
   ctx.on('tools/result', (exec, result) => {
-    // Log blocked attempts for audit (non-blocking)
     if (result.isError && result.error?.info?.code === 'DESTRUCTIVE_GUARD_DENIED') {
       console.warn(
         `[destructive-guard] Blocked ${exec.name} call:`,
@@ -881,6 +960,29 @@ export function apply(ctx, config) {
       )
     }
   })
+
+  // Register a feedback tool so users can report false positives / true positives
+  ctx.tools.register(defineTool({
+    name: 'guard_feedback',
+    description: 'Report whether a Destructive Guard block was a false positive or correct. Use after reviewing a blocked action.',
+    parameters: {
+      verdict: { type: 'string', required: true, description: 'Verdict: "false_positive" (block was wrong) or "true_positive" (block was correct)' },
+      ruleId: { type: 'string', required: true, description: 'The rule ID that triggered the block (shown in the denial message)' },
+      toolName: { type: 'string', required: true, description: 'The tool name that was blocked' },
+    },
+    output: {
+      schema: { type: 'string' },
+      render: (_args, value) => [{ type: 'text', text: value }],
+    },
+    async execute(args) {
+      logFeedback({
+        verdict: args.verdict,
+        ruleId: args.ruleId,
+        toolName: args.toolName,
+      })
+      return `Feedback recorded: ${args.verdict} for rule ${args.ruleId}. Thank you — this helps improve the guard.`
+    },
+  }))
 }
 
 // No Config export — the plugin uses DEFAULT_CONFIG internally.
