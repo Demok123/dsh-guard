@@ -224,7 +224,7 @@ const RULES = [
     id: 'format-command',
     category: 'filesystem-destructive',
     description: 'Disk format command (format, mkfs, mke2fs)',
-    pattern: /\b(format|mkfs|mke2fs|mkswap)\b[^\n]*([A-Z]:|\/dev\/)/i,
+    pattern: /\b(format|mkfs|mke2fs|mkswap)\b[^\n]*([A-Z]:\\|\/dev\/)/i,
   },
   {
     id: 'dd-raw',
@@ -456,7 +456,7 @@ const RULES = [
     id: 'cpp-remove',
     category: 'language-specific',
     description: 'C/C++ remove() / system("rm ...") / _unlink',
-    pattern: /\b(remove|_unlink|system\s*\(\s*["'](rm|del|rmdir|format))/i,
+    pattern: /\b(remove\s*\(|_unlink\b|system\s*\(\s*["'](rm|del|rmdir|format))/i,
     tools: ['bash', 'pwsh', 'run_code'],
   },
 
@@ -483,7 +483,7 @@ const RULES = [
     id: 'eval-rm',
     category: 'shell-destruction',
     description: 'eval or bash -c with destructive command',
-    pattern: /\b(eval|bash\s+-c|sh\s+-c|powershell\s+(-enc|-EncodedCommand|ec))\b[^\n]*(rm\s|del\s|format|rmdir|Remove-Item)/i,
+    pattern: /\b(eval|bash\s+-c|sh\s+-c|powershell\s+(-enc|-EncodedCommand|ec))\b[^\n]*(rm\s+-[rf]|del\s+\/|format\s+[A-Z]:|rmdir\s+\/|Remove-Item\s)/i,
   },
   {
     id: 'curl-pipe-shell',
@@ -531,6 +531,7 @@ const RULES = [
     category: 'system-destructive',
     description: 'System shutdown or reboot command',
     pattern: /\b(shutdown|reboot|halt|poweroff|init\s+0|init\s+6)\b/i,
+    tools: ['bash', 'pwsh'],
   },
   {
     id: 'registry-delete',
