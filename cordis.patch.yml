@@ -1,0 +1,4 @@
+- insert:
+    - id: destructive-guard
+      name: '@local/dsh-destructive-guard'
+      config: {}

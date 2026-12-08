@@ -1,0 +1,7 @@
+{
+  "meta": {
+    "title": "Destructive Guard",
+    "description": "Auto-review safety guard that blocks destructive database, filesystem, git, and system operations across all languages and shells before they execute.",
+    "detail": "docs/DETAIL.md"
+  }
+}
