@@ -712,13 +712,12 @@ function extractInspectStrings(toolName, args) {
       break
 
     default:
-      // For other tools, stringify all string values in args
-      for (const [key, value] of Object.entries(args)) {
-        if (typeof value === 'string') strings.push(value)
-        else if (typeof value === 'object' && value !== null) {
-          try { strings.push(JSON.stringify(value).slice(0, 10240)) } catch { /* skip */ }
-        }
-      }
+      // For non-shell tools (todo_write, read, glob, grep, etc.), do NOT
+      // blindly scan all argument values. These tools don't execute commands;
+      // their arguments are metadata, file paths, or search patterns that may
+      // legitimately contain dangerous-looking strings without being destructive.
+      // Only inspect fields that could represent executable content or target paths.
+      // If a new tool type needs inspection, add an explicit case above.
       break
   }
 
