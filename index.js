@@ -100,7 +100,7 @@ const RULES = [
     id: 'remove-item-recurse',
     category: 'recursive-delete',
     description: 'PowerShell Remove-Item with -Recurse and/or -Force',
-    pattern: /\bRemove-Item\b[^\n]*(-Recurse|-Force|-r\b|-f\b)/i,
+    pattern: /(?<![\w-])Remove-Item\b[^\n]*(-Recurse|-Force|-r\b|-f\b)/i,
   },
   {
     id: 'remove-item-root',
@@ -224,7 +224,7 @@ const RULES = [
     id: 'format-command',
     category: 'filesystem-destructive',
     description: 'Disk format command (format, mkfs, mke2fs)',
-    pattern: /\b(format|mkfs|mke2fs|mkswap)\b[^\n]*([A-Z]:\\|\/dev\/)/i,
+    pattern: /(?<![\w-])(format|mkfs|mke2fs|mkswap)\s+[^\n]*([A-Z]:\\|\/dev\/)/i,
   },
   {
     id: 'dd-raw',
@@ -242,13 +242,13 @@ const RULES = [
     id: 'diskpart',
     category: 'filesystem-destructive',
     description: 'Windows diskpart destructive commands',
-    pattern: /\bdiskpart\b/i,
+    pattern: /(?<!Get-Command\s)(?<!where\.exe\s)(?<!which\s)\bdiskpart\b/i,
   },
   {
     id: 'fdisk',
     category: 'filesystem-destructive',
     description: 'Partition table modification (fdisk, parted, gdisk)',
-    pattern: /\b(fdisk|parted|gdisk|sgdisk)\b/i,
+    pattern: /(?<!Get-Command\s)(?<!where\.exe\s)(?<!which\s)\b(fdisk|parted|gdisk|sgdisk)\b/i,
   },
   {
     id: 'wipefs-all',
@@ -530,7 +530,7 @@ const RULES = [
     id: 'shutdown-reboot',
     category: 'system-destructive',
     description: 'System shutdown or reboot command',
-    pattern: /\b(shutdown|reboot|halt|poweroff|init\s+0|init\s+6)\b/i,
+    pattern: /(?:^|[\s;|&])((?:shutdown|reboot|halt|poweroff)(?:\s|$)|init\s+[06](?:\s|$))/i,
     tools: ['bash', 'pwsh'],
   },
   {
@@ -560,7 +560,7 @@ const RULES = [
     id: 'env-clear',
     category: 'config-destructive',
     description: 'Clearing environment variables or PATH',
-    pattern: /\b(set|export|unset)\s+(PATH|HOME|USERPROFILE|APPDATA|LOCALAPPDATA|SystemRoot|ComSpec|PATHEXT)\b/i,
+    pattern: /\b(set|export|unset)\s+(PATH|USERPROFILE|APPDATA|LOCALAPPDATA|SystemRoot|ComSpec|PATHEXT)\b/i,
   },
   {
     id: 'hosts-file-modify',
